@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_touchpad">Touchpad</string>
+    <string name="sc_type">Type</string>
+    <string name="sc_media">Media</string>
+</resources>

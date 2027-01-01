@@ -38,6 +38,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Long-pressing a Quick Settings tile opens the list of computers. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+            <!-- Long-press the app icon: Touchpad, Type, Media. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <service
@@ -49,7 +55,41 @@
             android:name=".KmTile"
             android:exported="true"
             android:icon="@drawable/ic_notify"
-            android:label="Keyboard &amp; Mouse"
+            android:label="Touchpad (Keyboard &amp; Mouse)"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
+
+        <service
+            android:name=".KeyboardTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_keyboard"
+            android:label="Type (Keyboard &amp; Mouse)"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
+        <service
+            android:name=".MediaTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_media"
+            android:label="Media remote"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
+        <service
+            android:name=".PlayPauseTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_play"
+            android:label="Play/Pause (computer)"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

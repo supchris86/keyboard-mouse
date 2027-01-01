@@ -62,6 +62,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -89,7 +90,7 @@ private enum class Panel(val label: String) { Touchpad("Touchpad"), Keys("Keys")
 /** The remote: which computer (tap to switch), the touchpad, keys, and media and power. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun RemoteScreen(onAllow: () -> Unit, onComputers: () -> Unit, onSettings: () -> Unit) {
+fun RemoteScreen(start: Pair<String, Int>? = null, onAllow: () -> Unit, onComputers: () -> Unit, onSettings: () -> Unit) {
     val state by Link.state.collectAsState()
     val settings by Prefs.settings.collectAsState()
     val computers by Computers.all.collectAsState()
@@ -101,6 +102,15 @@ fun RemoteScreen(onAllow: () -> Unit, onComputers: () -> Unit, onSettings: () ->
     val mods = remember { mutableStateListOf<String>() }
     var catcher by remember { mutableStateOf<KeyCatcher?>(null) }
     val view = LocalView.current
+    // Opened from a tile or shortcut: go straight to that place (the keyboard comes up once it can).
+    LaunchedEffect(start, catcher) {
+        when (start?.first) {
+            "touchpad" -> panel = Panel.Touchpad
+            "media" -> panel = Panel.Media
+            "keys" -> panel = Panel.Keys
+            "type" -> catcher?.let { c -> panel = Panel.Touchpad; typing = true; kotlinx.coroutines.delay(300); c.show() }
+        }
+    }
     DisposableEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
         onDispose { view.keepScreenOn = false }

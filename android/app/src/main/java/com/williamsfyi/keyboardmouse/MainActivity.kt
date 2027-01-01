@@ -25,6 +25,8 @@ class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf(Screen.Computers)
     private var back = Screen.Computers
     private var asked = false
+    /** Where a tile or shortcut asked the remote to open (touchpad, type, media), with a count so a repeat applies. */
+    private var start by mutableStateOf<Pair<String, Int>?>(null)
 
     private val askNearby = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         LocalNetwork.check(this); Bluetooth.restartScan(); bluetoothAllowed = Bluetooth.granted()
@@ -48,18 +50,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val last = Computers.get(Prefs.now.lastComputer)
+        val asked = wantsRemote(intent)
         screen = when {
-            savedInstanceState != null -> Screen.entries[savedInstanceState.getInt("screen")]
-            last != null && (Prefs.now.autoConnect || intent.getBooleanExtra(EXTRA_REMOTE, false) || Link.state.value.phase != Link.Phase.Idle) -> Screen.Remote
+            intent.getStringExtra(EXTRA_START) == "computers" -> Screen.Computers
+            savedInstanceState != null && !asked -> Screen.entries[savedInstanceState.getInt("screen")]
+            last != null && (Prefs.now.autoConnect || asked || Link.state.value.phase != Link.Phase.Idle) -> Screen.Remote
             else -> Screen.Computers
         }
+        if (asked && last != null) { Link.connect(last); start = intent.getStringExtra(EXTRA_START)?.let { it to 0 } }
         setContent {
             KmTheme {
                 BackHandler(enabled = screen != Screen.Computers) { screen = if (screen == Screen.Settings) back else Screen.Computers }
                 AnimatedContent(screen, label = "screen") { s ->
                     when (s) {
                         Screen.Computers -> ComputersScreen(bluetoothAllowed = bluetoothAllowed, onAllow = { allowLocalNetwork() }, onOpen = { screen = Screen.Remote }, onSettings = { back = Screen.Computers; screen = Screen.Settings })
-                        Screen.Remote -> RemoteScreen(onAllow = { allowLocalNetwork() }, onComputers = { screen = Screen.Computers }, onSettings = { back = Screen.Remote; screen = Screen.Settings })
+                        Screen.Remote -> RemoteScreen(start = start, onAllow = { allowLocalNetwork() }, onComputers = { screen = Screen.Computers }, onSettings = { back = Screen.Remote; screen = Screen.Settings })
                         Screen.Settings -> SettingsScreen(onBack = { screen = back })
                     }
                 }
@@ -79,7 +84,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_REMOTE, false) && Prefs.now.lastComputer != null) screen = Screen.Remote
+        if (intent.getStringExtra(EXTRA_START) == "computers" || intent.action == "android.service.quicksettings.action.QS_TILE_PREFERENCES") { screen = Screen.Computers; return }
+        val last = Computers.get(Prefs.now.lastComputer) ?: return
+        if (wantsRemote(intent)) {
+            Link.connect(last)
+            screen = Screen.Remote
+            intent.getStringExtra(EXTRA_START)?.let { start = it to ((start?.second ?: 0) + 1) }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -98,5 +109,13 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    companion object { const val EXTRA_REMOTE = "remote" }
+    /** From a tile, a launcher shortcut (whose extras arrive as text) or the notification. */
+    private fun wantsRemote(i: Intent) = i.getStringExtra(EXTRA_START).let { it != null && it != "computers" } ||
+        i.getBooleanExtra(EXTRA_REMOTE, false) || i.getStringExtra(EXTRA_REMOTE) == "true"
+
+    companion object {
+        const val EXTRA_REMOTE = "remote"
+        /** touchpad, type, media or computers. */
+        const val EXTRA_START = "start"
+    }
 }

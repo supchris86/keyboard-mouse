@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="touchpad" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_touchpad">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.williamsfyi.keyboardmouse"
+            android:targetClass="com.williamsfyi.keyboardmouse.MainActivity">
+            <extra android:name="remote" android:value="true" />
+            <extra android:name="start" android:value="touchpad" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="type" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_type">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.williamsfyi.keyboardmouse"
+            android:targetClass="com.williamsfyi.keyboardmouse.MainActivity">
+            <extra android:name="remote" android:value="true" />
+            <extra android:name="start" android:value="type" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="media" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_media">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.williamsfyi.keyboardmouse"
+            android:targetClass="com.williamsfyi.keyboardmouse.MainActivity">
+            <extra android:name="remote" android:value="true" />
+            <extra android:name="start" android:value="media" />
+        </intent>
+    </shortcut>
+</shortcuts>

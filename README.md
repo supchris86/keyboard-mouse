@@ -30,7 +30,8 @@ How the server is spoken to is written up in [PROTOCOL.md](PROTOCOL.md).
 - **Bluetooth**: computers running Remote Mouse are also found over Bluetooth Low Energy ("Nearby by Bluetooth").
   A computer known both ways uses Wi-Fi, falls back to Bluetooth when Wi-Fi can't reach it, and moves back to Wi-Fi
   as soon as it answers again.
-- **Stay connected in the background**: a notification with play/pause and volume; a Quick Settings tile.
+- **Stay connected in the background**: a notification with play/pause and volume.
+- **Quick Settings tiles** for opening the remote as fast as possible: *Touchpad*, *Type* (keyboard already up), *Media remote* and *Play/Pause* (works without opening the app). The connection starts the moment you tap. Long-press a tile for the list of computers; long-press the app icon for the same shortcuts.
 - **Pebble**: the watchapp in `watch/` — Up/Select/Down for volume and play/pause, hold for next/previous; hold
   Select for slides (previous/next, Space, hold Up for Esc).
 

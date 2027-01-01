@@ -92,6 +92,8 @@ class KeyCatcher(context: Context, private val mods: () -> List<String>, private
     fun show() {
         requestFocus()
         context.getSystemService(InputMethodManager::class.java).showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        // Right after the app opens (from the Type tile), the implicit request can be ignored: ask the window too.
+        androidx.core.view.ViewCompat.getWindowInsetsController(this)?.show(androidx.core.view.WindowInsetsCompat.Type.ime())
     }
 
     fun hide() {
