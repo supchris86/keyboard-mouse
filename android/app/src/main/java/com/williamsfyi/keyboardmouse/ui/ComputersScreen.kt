@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DesktopMac
 import androidx.compose.material.icons.rounded.DesktopWindows
@@ -62,6 +63,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.williamsfyi.keyboardmouse.Bluetooth
 import com.williamsfyi.keyboardmouse.Computer
 import com.williamsfyi.keyboardmouse.Computers
 import com.williamsfyi.keyboardmouse.Discovery
@@ -72,7 +74,7 @@ import kotlinx.coroutines.delay
 /** Every computer: saved ones first (with where each was last seen), then ones found on the network. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ComputersScreen(onAllow: () -> Unit, onOpen: () -> Unit, onSettings: () -> Unit) {
+fun ComputersScreen(bluetoothAllowed: Boolean, onAllow: () -> Unit, onOpen: () -> Unit, onSettings: () -> Unit) {
     val computers by Computers.all.collectAsState()
     val seen by Discovery.seen.collectAsState()
     val link by Link.state.collectAsState()
@@ -80,10 +82,13 @@ fun ComputersScreen(onAllow: () -> Unit, onOpen: () -> Unit, onSettings: () -> U
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Computer?>(null) }
+    val nearby by Bluetooth.found.collectAsState()
     DisposableEffect(Unit) { Discovery.startScan(); onDispose { Discovery.stopScan() } }
+    DisposableEffect(bluetoothAllowed) { Bluetooth.startScan(); onDispose { Bluetooth.stopScan() } }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val found = remember(seen, computers, now) { Discovery.unsaved() }
+    val bleFound = remember(nearby, computers, now) { Bluetooth.unsaved() }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -106,7 +111,8 @@ fun ComputersScreen(onAllow: () -> Unit, onOpen: () -> Unit, onSettings: () -> U
             items(computers, key = { it.id }) { c ->
                 val live = c.allAddresses.mapNotNull { a -> seen[a]?.takeIf { now - it.at < 8000 } }.maxByOrNull { it.at }
                     ?: seen.values.filter { Computer.idFor(it.name) == c.id && now - it.at < 8000 }.maxByOrNull { it.at }
-                ComputerCard(c, live, link, onConnect = { Link.connect(c); onOpen() }, onEdit = { editing = c })
+                val bleLive = c.ble != null && now - Bluetooth.lastSeen(c.ble) < 20_000
+                ComputerCard(c, live, bleLive, link, onConnect = { Link.connect(c); onOpen() }, onEdit = { editing = c })
             }
             if (found.isNotEmpty()) {
                 item { Text("Found on this network", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
@@ -126,7 +132,37 @@ fun ComputersScreen(onAllow: () -> Unit, onOpen: () -> Unit, onSettings: () -> U
                     }
                 }
             }
-            if (computers.isEmpty() && found.isEmpty()) item {
+            if (bleFound.isNotEmpty()) {
+                item { Text("Nearby by Bluetooth", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
+                items(bleFound, key = { "ble-" + it.mac }) { f ->
+                    OutlinedCard(onClick = {
+                        val c = Computer(Computer.idFor(f.name), f.name, ble = f.mac, lastUsed = System.currentTimeMillis())
+                        Computers.save(c); Link.connect(c); onOpen()
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Bluetooth, null)
+                            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                                Text(f.name, style = MaterialTheme.typography.titleMedium)
+                                Text("Bluetooth · " + signal(f.rssi), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            if (!bluetoothAllowed) item {
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Bluetooth, null)
+                        Text("Find computers by Bluetooth too", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
+                        TextButton(onClick = onAllow) { Text("Allow") }
+                    }
+                }
+            } else if (!Bluetooth.isOn()) item {
+                Text("Bluetooth is off, so computers nearby by Bluetooth aren't shown.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            }
+            if (computers.isEmpty() && found.isEmpty() && bleFound.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
                         Surface(shape = MaterialShapes.Cookie9Sided.toShape(), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxSize()) {}
@@ -145,13 +181,13 @@ fun ComputersScreen(onAllow: () -> Unit, onOpen: () -> Unit, onSettings: () -> U
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ComputerCard(c: Computer, live: Discovery.Seen?, link: Link.State, onConnect: () -> Unit, onEdit: () -> Unit) {
+private fun ComputerCard(c: Computer, live: Discovery.Seen?, bleLive: Boolean, link: Link.State, onConnect: () -> Unit, onEdit: () -> Unit) {
     val current = link.computer?.id == c.id && link.phase != Link.Phase.Idle
     var menu by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf(false) }
     ElevatedCard(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = MaterialShapes.Cookie6Sided.toShape(), color = if (current || live != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(48.dp)) {
+            Surface(shape = MaterialShapes.Cookie6Sided.toShape(), color = if (current || live != null || bleLive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(48.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(when (c.os) { "Mac" -> Icons.Rounded.DesktopMac; "Linux" -> Icons.Rounded.Terminal; else -> Icons.Rounded.DesktopWindows }, null)
                 }
@@ -159,16 +195,17 @@ private fun ComputerCard(c: Computer, live: Discovery.Seen?, link: Link.State, o
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                 Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val line = when {
-                    current && link.connected -> "Connected · ${link.via} · ${link.address}"
+                    current && link.connected -> if (link.via == "Bluetooth") "Connected · Bluetooth" else "Connected · ${link.via} · ${link.address}"
                     current -> "Connecting…"
-                    live != null -> "Online · ${viaOf(live.address)} · ${live.address}"
+                    live != null -> "Online · ${viaOf(live.address)} · ${live.address}" + (if (bleLive) " · Bluetooth" else "")
+                    bleLive -> "Nearby · Bluetooth"
                     else -> "Not seen right now" + (c.addresses.firstOrNull()?.let { " · last at $it" } ?: "")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (live != null || (current && link.connected)) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)); Spacer(Modifier.width(6.dp)) }
+                    if (live != null || bleLive || (current && link.connected)) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)); Spacer(Modifier.width(6.dp)) }
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (live == null && !current && c.mac != null) {
+                if (live == null && !bleLive && !current && c.mac != null) {
                     FilledTonalButton(onClick = { Discovery.wake(c); Link.connect(c) }, modifier = Modifier.padding(top = 8.dp)) {
                         Icon(Icons.Rounded.PowerSettingsNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Wake")
                     }
@@ -231,4 +268,11 @@ private fun AddressDialog(c: Computer?, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** A Bluetooth signal strength in words. */
+private fun signal(rssi: Int) = when {
+    rssi > -60 -> "strong signal"
+    rssi > -75 -> "good signal"
+    else -> "weak signal"
 }

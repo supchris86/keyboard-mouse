@@ -86,7 +86,7 @@ class KeyCatcher(context: Context, private val mods: () -> List<String>, private
         if (m.isNotEmpty() && s.length == 1) { Link.send(Protocol.combo(s.lowercase(), m)); used(); return }
         if (s == "\n") { Link.send(Protocol.key("RTN")); return }
         if (s.all { it.code in 32..126 }) s.forEach { Link.send(Protocol.typeChar(it)) }
-        else Link.sendAll(Protocol.text(s))
+        else Link.sendText(s)
     }
 
     fun show() {

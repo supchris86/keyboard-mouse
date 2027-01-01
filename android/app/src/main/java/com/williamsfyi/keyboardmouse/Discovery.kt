@@ -157,8 +157,10 @@ object Discovery {
     fun unsaved(within: Long = 15_000): List<Seen> {
         val saved = Computers.all.value.map { it.id }.toSet()
         val now = System.currentTimeMillis()
+        // One per name (its newest address), in a steady order by name, so the list doesn't jump about as answers arrive.
         return _seen.value.values.filter { now - it.at < within && Computer.idFor(it.name) !in saved }
             .sortedByDescending { it.at }.distinctBy { Computer.idFor(it.name) }
+            .sortedBy { it.name.lowercase() }
     }
 
     /** Wake on LAN: the magic packet to every broadcast address and the computer's last addresses. */

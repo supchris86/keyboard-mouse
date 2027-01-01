@@ -26,14 +26,21 @@ class MainActivity : ComponentActivity() {
     private var back = Screen.Computers
     private var asked = false
 
-    private val askLocal = registerForActivityResult(ActivityResultContracts.RequestPermission()) { LocalNetwork.check(this) }
+    private val askNearby = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        LocalNetwork.check(this); Bluetooth.restartScan(); bluetoothAllowed = Bluetooth.granted()
+    }
+    var bluetoothAllowed by mutableStateOf(false)
 
-    /** Asks for the local network permission; once refused for good, opens the app's settings page instead. */
+    /** Nearby devices: the local network (Android 17) and Bluetooth, one question. */
+    private fun nearbyPermissions() = (if (LocalNetwork.needed()) arrayOf(LocalNetwork.PERMISSION) else emptyArray()) + Bluetooth.permissions()
+
+    /** Asks for Nearby devices; once refused for good, opens the app's settings page instead. */
     fun allowLocalNetwork() {
-        if (!LocalNetwork.needed()) return
-        if (asked && !shouldShowRequestPermissionRationale(LocalNetwork.PERMISSION)) {
+        val missing = nearbyPermissions().filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) return
+        if (asked && missing.none { shouldShowRequestPermissionRationale(it) }) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-        } else { asked = true; askLocal.launch(LocalNetwork.PERMISSION) }
+        } else { asked = true; askNearby.launch(missing.toTypedArray()) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.Computers) { screen = if (screen == Screen.Settings) back else Screen.Computers }
                 AnimatedContent(screen, label = "screen") { s ->
                     when (s) {
-                        Screen.Computers -> ComputersScreen(onAllow = { allowLocalNetwork() }, onOpen = { screen = Screen.Remote }, onSettings = { back = Screen.Computers; screen = Screen.Settings })
+                        Screen.Computers -> ComputersScreen(bluetoothAllowed = bluetoothAllowed, onAllow = { allowLocalNetwork() }, onOpen = { screen = Screen.Remote }, onSettings = { back = Screen.Computers; screen = Screen.Settings })
                         Screen.Remote -> RemoteScreen(onAllow = { allowLocalNetwork() }, onComputers = { screen = Screen.Computers }, onSettings = { back = Screen.Remote; screen = Screen.Settings })
                         Screen.Settings -> SettingsScreen(onBack = { screen = back })
                     }
@@ -61,7 +68,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!LocalNetwork.check(this) && !asked) allowLocalNetwork()
+        bluetoothAllowed = Bluetooth.granted()
+        if ((!LocalNetwork.check(this) || !bluetoothAllowed) && !asked) allowLocalNetwork()
         // Back on screen: reconnect to the computer in use (or the last one) straight away.
         val last = Computers.get(Prefs.now.lastComputer) ?: return
         if (Link.state.value.phase == Link.Phase.Idle && (Prefs.now.autoConnect || screen == Screen.Remote)) Link.connect(last)

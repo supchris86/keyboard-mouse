@@ -21,17 +21,19 @@ data class Computer(
     val manual: List<String> = emptyList(),
     val mac: String? = null,
     val lastUsed: Long = 0,
+    /** Its Bluetooth address, when it has been found by Bluetooth too. */
+    val ble: String? = null,
 ) {
     val allAddresses get() = (addresses + manual).distinct()
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("os", os)
-        .put("addresses", JSONArray(addresses)).put("manual", JSONArray(manual)).put("mac", mac ?: "").put("lastUsed", lastUsed)
+        .put("addresses", JSONArray(addresses)).put("manual", JSONArray(manual)).put("mac", mac ?: "").put("lastUsed", lastUsed).put("ble", ble ?: "")
 
     companion object {
         fun fromJson(o: JSONObject) = Computer(
             id = o.getString("id"), name = o.optString("name"), os = o.optString("os"),
             addresses = o.optJSONArray("addresses").strings(), manual = o.optJSONArray("manual").strings(),
-            mac = o.optString("mac").ifEmpty { null }, lastUsed = o.optLong("lastUsed"),
+            mac = o.optString("mac").ifEmpty { null }, lastUsed = o.optLong("lastUsed"), ble = o.optString("ble").ifEmpty { null },
         )
         private fun JSONArray?.strings() = if (this == null) emptyList() else List(length()) { getString(it) }
 
@@ -42,6 +44,7 @@ data class Computer(
 
 /** Where an address leads: Tailscale's 100.64.0.0/10 range or a MagicDNS name, or the local network. */
 fun viaOf(address: String): String {
+    if (address.startsWith("bt:")) return "Bluetooth"
     val parts = address.split('.').mapNotNull { it.toIntOrNull() }
     return when {
         parts.size == 4 && parts[0] == 100 && parts[1] in 64..127 -> "Tailscale"
@@ -62,7 +65,7 @@ object Computers {
         prefs = context.getSharedPreferences("computers", Context.MODE_PRIVATE)
         _all.value = runCatching {
             val a = JSONArray(prefs.getString("list", "[]"))
-            List(a.length()) { Computer.fromJson(a.getJSONObject(it)) }
+            List(a.length()) { Computer.fromJson(a.getJSONObject(it)) }.sortedBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
     }
 
@@ -70,7 +73,7 @@ object Computers {
 
     @Synchronized
     fun save(c: Computer) {
-        _all.value = (_all.value.filterNot { it.id == c.id } + c).sortedByDescending { it.lastUsed }
+        _all.value = (_all.value.filterNot { it.id == c.id } + c).sortedBy { it.name.lowercase() }
         prefs.edit().putString("list", JSONArray(_all.value.map { it.toJson() }).toString()).apply()
     }
 
@@ -83,6 +86,7 @@ object Computers {
     /** After a successful connection: this address first, the greeting's details, used just now. */
     fun connected(c: Computer, address: String, greeting: Protocol.Greeting) {
         val cur = get(c.id) ?: c
+        if (address.startsWith("bt:")) { save(cur.copy(ble = address.removePrefix("bt:"), os = greeting.osName, lastUsed = System.currentTimeMillis())); return }
         save(cur.copy(
             addresses = (listOf(address) + cur.addresses).distinct().take(8),
             os = greeting.osName, mac = greeting.mac ?: cur.mac, lastUsed = System.currentTimeMillis(),

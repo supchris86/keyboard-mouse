@@ -27,6 +27,9 @@ How the server is spoken to is written up in [PROTOCOL.md](PROTOCOL.md).
 - **Computers**: every computer with its status and how it's reached (Wi-Fi or Tailscale); one tap to switch from
   the remote's title; add one by address (a Tailscale address or MagicDNS name works from anywhere); Wake on LAN
   for computers that have announced their MAC address.
+- **Bluetooth**: computers running Remote Mouse are also found over Bluetooth Low Energy ("Nearby by Bluetooth").
+  A computer known both ways uses Wi-Fi, falls back to Bluetooth when Wi-Fi can't reach it, and moves back to Wi-Fi
+  as soon as it answers again.
 - **Stay connected in the background**: a notification with play/pause and volume; a Quick Settings tile.
 - **Pebble**: the watchapp in `watch/` — Up/Select/Down for volume and play/pause, hold for next/previous; hold
   Select for slides (previous/next, Space, hold Up for Esc).

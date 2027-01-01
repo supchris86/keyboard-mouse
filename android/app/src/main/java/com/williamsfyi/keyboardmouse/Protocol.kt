@@ -58,6 +58,40 @@ object Protocol {
 
     fun isMac(s: String) = s.matches(Regex("[0-9A-Fa-f]{12}"))
 
+    // ---- Bluetooth ----
+
+    val BLE_SERVICE: java.util.UUID = java.util.UUID.fromString("D74BF424-F0B5-4956-8AC4-62527D43154A")
+    val BLE_CHAR: java.util.UUID = java.util.UUID.fromString("3D2D0633-0632-4F1C-839E-9587B8234A8E")
+    val BLE_CCCD: java.util.UUID = java.util.UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    const val BLE_MTU = 185
+    const val BLE_HELLO = "HELLO Android 1.0"
+
+    /** The Bluetooth greeting ("SIN" + length + body): the usual greeting, and the key in the fifth field. */
+    fun parseBleGreeting(text: String): Pair<Greeting, String>? {
+        if (!text.startsWith("SIN") || text.length < 6) return null
+        val body = text.substring(6)
+        val g = parseGreeting(body) ?: return null
+        val key = body.trim().split(' ').filter { it.isNotEmpty() }.getOrNull(4)?.takeIf { !it.startsWith("mac=") } ?: ""
+        return g to key
+    }
+
+    /** A Bluetooth write for servers from version 500: 0x23 | f32 3.0 | payload ^ key ^ "abcsxdeg4". */
+    fun frameBle(payload: ByteArray, key: String): ByteArray {
+        val k = key.toByteArray(Charsets.UTF_8)
+        if (k.isEmpty()) return payload
+        val salt = "abcsxdeg4".toByteArray()
+        val b = ByteBuffer.allocate(5 + payload.size).order(ByteOrder.LITTLE_ENDIAN)
+        b.put(0x23); b.putFloat(3.0f)
+        for (i in payload.indices) b.put((payload[i].toInt() xor (k[i % k.size].toInt() xor salt[i % salt.size].toInt())).toByte())
+        return b.array()
+    }
+
+    /** A pointer move's distance, if [cmd] is one (so moves can be added together over slow Bluetooth). */
+    fun moveOf(cmd: String): Pair<Float, Float>? {
+        val m = Regex("""^mos\s*\d+m (-?[0-9.]+) (-?[0-9.]+)$""").find(cmd) ?: return null
+        return m.groupValues[1].toFloat() to m.groupValues[2].toFloat()
+    }
+
     // ---- Commands ----
 
     /** "mos"/"key"/… + the body's length in 3 characters + the body. */
@@ -96,14 +130,14 @@ object Protocol {
     /** One typed character (ASCII), as the server's "ras" form: its code xor 53. */
     fun typeChar(c: Char) = cmd("key", "[ras]" + (c.code xor 53))
 
-    /** Text as "noe" chunks, each up to 994 UTF-8 bytes, never splitting a character. */
-    fun text(s: String): List<String> {
+    /** Text as "noe" chunks, each up to [max] UTF-8 bytes (994 on Wi-Fi, less over Bluetooth), never splitting a character. */
+    fun text(s: String, max: Int = 994): List<String> {
         val out = mutableListOf<String>()
         var start = 0; var bytes = 0; var i = 0
         while (i < s.length) {
             val next = i + Character.charCount(s.codePointAt(i))
             val n = s.substring(i, next).toByteArray(Charsets.UTF_8).size
-            if (bytes + n > 994) { out += noe(s.substring(start, i)); start = i; bytes = 0 }
+            if (bytes + n > max) { out += noe(s.substring(start, i)); start = i; bytes = 0 }
             bytes += n; i = next
         }
         if (start < s.length) out += noe(s.substring(start))

@@ -32,6 +32,7 @@ class App : Application() {
         Prefs.init(this)
         Computers.init(this)
         Discovery.init(this)
+        Bluetooth.init(this)
         Link.init(this)
         Pebble.init(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

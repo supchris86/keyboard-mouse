@@ -60,12 +60,24 @@ object Link {
         val via get() = address?.let { viaOf(it) }
     }
 
+    /** A live connection, by Wi-Fi (TCP + UDP) or Bluetooth. */
+    interface Conn {
+        /** An IP address, or "bt:" + the Bluetooth address. */
+        val address: String
+        val greeting: Protocol.Greeting
+        val failed: Boolean
+        fun send(cmd: String)
+        fun close()
+        /** Waits until the connection closes; returns why. */
+        suspend fun awaitClosed(): String
+    }
+
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var engine: Job? = null
-    @Volatile private var session: Session? = null
+    @Volatile private var session: Conn? = null
     /** Sends happen in order on one thread, never on the screen's. */
     private val sender = Executors.newSingleThreadExecutor { r -> Thread(r, "km-send").apply { priority = Thread.MAX_PRIORITY } }.asCoroutineDispatcher()
     private val outbox = Channel<String>(Channel.UNLIMITED)
@@ -100,6 +112,10 @@ object Link {
     fun retryNow() { poke.trySend(Unit) }
 
     @Volatile private var lastProblem: String? = null
+    fun noteProblem(p: String) { lastProblem = p }
+
+    /** Over Bluetooth, text goes in smaller pieces. */
+    fun sendText(text: String) = sendAll(Protocol.text(text, if (_state.value.via == "Bluetooth") 150 else 994))
 
     fun disconnect() {
         engine?.cancel(); engine = null
@@ -121,13 +137,11 @@ object Link {
 
     private suspend fun loop(c: Computer) {
         var failures = 0
+        var handover: Conn? = null
         while (scopeActive()) {
             val cur = Computers.get(c.id) ?: c
-            val s = open(cur) ?: run {
-                // None of its addresses answered: look for it by name at a new address.
-                val found = Discovery.quickScan(2000).values.filter { Computer.idFor(it.name) == cur.id }.map { it.address }
-                if (found.isNotEmpty()) open(cur, found) else null
-            }
+            val s = handover ?: openAny(cur)
+            handover = null
             if (s == null) {
                 failures++
                 _state.value = _state.value.copy(phase = if (failures >= 2) Phase.NotFound else Phase.Reconnecting, attempt = failures, problem = lastProblem)
@@ -145,12 +159,22 @@ object Link {
             Computers.connected(cur, s.address, s.greeting)
             _state.value = State(Phase.Connected, Computers.get(cur.id) ?: cur, s.address, s.greeting)
             sendSpeeds()
-            val why = watch(s)
+            val (why, better) = watch(s, cur)
             Log.i(TAG, "connection to ${s.address} ended: $why")
             session = null
             s.close()
-            _state.value = _state.value.copy(phase = Phase.Reconnecting, attempt = 0)
+            handover = better
+            if (better == null) _state.value = _state.value.copy(phase = Phase.Reconnecting, attempt = 0)
         }
+    }
+
+    /** Wi-Fi first (every address, then a search by name); Bluetooth if Wi-Fi can't reach it. */
+    private suspend fun openAny(cur: Computer): Conn? {
+        val hasIp = (cur.allAddresses.isNotEmpty() || Discovery.seen.value.values.any { Computer.idFor(it.name) == cur.id })
+        if (hasIp) open(cur)?.let { return it }
+        val found = Discovery.quickScan(if (hasIp || cur.ble == null) 2000 else 800).values.filter { Computer.idFor(it.name) == cur.id }.map { it.address }
+        if (found.isNotEmpty()) open(cur, found)?.let { return it }
+        return cur.ble?.let { Bluetooth.open(it) }
     }
 
     private suspend fun scopeActive() = kotlin.coroutines.coroutineContext.isActive
@@ -159,7 +183,7 @@ object Link {
      * Tries every address together (each a quarter second after the last); the first full greeting wins and is
      * returned at once, without waiting for the slower tries, which are stopped (and closed if they got through).
      */
-    private suspend fun open(c: Computer, extra: List<String> = emptyList()): Session? {
+    private suspend fun open(c: Computer, extra: List<String> = emptyList()): Conn? {
         val recentlySeen = Discovery.seen.value.values.filter { Computer.idFor(it.name) == c.id }.sortedByDescending { it.at }.map { it.address }
         val candidates = (extra + c.addresses + recentlySeen + c.manual).distinct()
         if (candidates.isEmpty()) return null
@@ -183,10 +207,26 @@ object Link {
         }
     }
 
-    /** Waits until the connection dies; returns why. */
-    private suspend fun watch(s: Session): String = coroutineScope {
-        val closed = async(Dispatchers.IO) { s.readUntilClosed() }
+    /**
+     * Waits until the connection dies; returns why, and — when a Bluetooth connection finds Wi-Fi working again —
+     * the Wi-Fi connection to carry on with.
+     */
+    private suspend fun watch(s: Conn, c: Computer): Pair<String, Conn?> = coroutineScope {
+        val bluetooth = s.address.startsWith("bt:")
+        var better: Conn? = null
+        val closed = async(Dispatchers.IO) { s.awaitClosed() }
         val heartbeat = async {
+            if (bluetooth) {
+                // On Bluetooth: keep trying Wi-Fi (every 20 s, or at once when the phone joins a network) and move
+                // back to it as soon as it answers.
+                while (isActive) {
+                    withTimeoutOrNull(20_000) { poke.receive() }
+                    if (s.failed) return@async "a Bluetooth write failed"
+                    val cur = Computers.get(c.id) ?: c
+                    if (cur.allAddresses.isNotEmpty()) open(cur)?.let { better = it; return@async "Wi-Fi is back" }
+                }
+                return@async "cancelled"
+            }
             // A Hello straight to the computer every 2 s. Once it has answered one, 7 s of silence means it's gone
             // (asleep, off the network, its server quit) even if the TCP session hasn't noticed.
             val started = System.currentTimeMillis()
@@ -201,16 +241,16 @@ object Link {
             }
             "cancelled"
         }
-        val poked = async { poke.receive(); "network changed" }
+        val poked = async { if (bluetooth) kotlinx.coroutines.awaitCancellation() else { poke.receive(); "network changed" } }
         val why = select {
             closed.onAwait { it }
             heartbeat.onAwait { it }
             poked.onAwait { it }
         }
-        // Closing the socket ends the blocking read, so nothing is left waiting.
+        // Closing ends the blocking read, so nothing is left waiting.
         s.close()
         closed.cancel(); heartbeat.cancel(); poked.cancel()
-        why
+        why to better
     }
 
     /** A failed try in plain words. */
@@ -226,15 +266,15 @@ object Link {
     }
 
     /** One open connection. */
-    private class Session(val address: String, private val socket: Socket, val greeting: Protocol.Greeting) {
+    private class Session(override val address: String, private val socket: Socket, override val greeting: Protocol.Greeting) : Conn {
         private val out: OutputStream = socket.getOutputStream()
         private val target = InetSocketAddress(socket.inetAddress, Protocol.PORT)
         private var udp: DatagramSocket? = null
         private var chunk = 0
         private var lastFrame = 0L
-        @Volatile var failed = false
+        @Volatile override var failed = false
 
-        fun send(cmd: String) {
+        override fun send(cmd: String) {
             if (failed) return
             try {
                 if (greeting.version < Protocol.UDP_FROM) {
@@ -272,7 +312,9 @@ object Link {
             } catch (e: Exception) { "connection lost (${e.javaClass.simpleName})" }
         }
 
-        fun close() {
+        override suspend fun awaitClosed(): String = withContext(Dispatchers.IO) { readUntilClosed() }
+
+        override fun close() {
             runCatching { socket.close() }
             runCatching { udp?.close() }
         }

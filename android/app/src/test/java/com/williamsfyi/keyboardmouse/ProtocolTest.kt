@@ -58,4 +58,18 @@ class ProtocolTest {
         assertEquals(102, p.size)
         assertEquals(0xA1.toByte(), p[6]); assertEquals(0xF6.toByte(), p[101])
     }
+
+    @Test fun bluetooth() {
+        val (g, key) = Protocol.parseBleGreeting("SIN 18win nop x 560 k3y")!!
+        assertEquals(560, g.version); assertEquals("k3y", key)
+        val payload = "mos  1c".toByteArray()
+        val f = Protocol.frameBle(payload, key)
+        assertEquals(0x23.toByte(), f[0]); assertEquals(5 + payload.size, f.size)
+        val salt = "abcsxdeg4".toByteArray(); val k = key.toByteArray()
+        val back = ByteArray(payload.size) { (f[5 + it].toInt() xor k[it % k.size].toInt() xor salt[it % 9].toInt()).toByte() }
+        assertArrayEquals(payload, back)
+        assertEquals(3f to -2.5f, Protocol.moveOf(Protocol.movePrecise(3f, -2.5f)))
+        assertEquals(4f to 5f, Protocol.moveOf(Protocol.move(4, 5)))
+        assertNull(Protocol.moveOf(Protocol.CLICK))
+    }
 }

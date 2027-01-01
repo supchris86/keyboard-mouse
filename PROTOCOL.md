@@ -34,3 +34,12 @@
 
 ## Wake on LAN
 - A magic packet to UDP port 9, using the MAC from `mac=` in SIN.
+
+## Bluetooth (BLE)
+- The server advertises service `D74BF424-F0B5-4956-8AC4-62527D43154A`, with one characteristic `3D2D0633-0632-4F1C-839E-9587B8234A8E` (write + notify). The device name is the computer's name.
+- The client connects, asks for an MTU of 185 and high connection priority, then turns on notifications (CCCD 0x2902).
+- Once notifications are on, the client writes `HELLO Android 1.0`.
+- The server notifies `SIN` + 3-char length + `type needPwd serverPwd ver key`. The 5th field is the Bluetooth key.
+- The password exchange is the same as over TCP; its reply notifies as `cin  7success` / `cin  4fail`.
+- Commands are written to the characteristic as password + command. From ver 500 each write is framed:
+  `0x23 | f32 3.0 | payload[i] ^ key[i % len(key)] ^ "abcsxdeg4"[i % 9]` (little endian).
