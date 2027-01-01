@@ -10,7 +10,6 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -38,7 +37,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 object Bluetooth {
     private const val TAG = "Bluetooth"
 
-    data class Found(val name: String, val mac: String, val rssi: Int, val at: Long)
+    /**
+     * A Bluetooth device that may be a Remote Mouse computer. [confirmed]: it advertises the Remote Mouse service;
+     * otherwise its name matches a computer found on Wi-Fi (or saved), or it's paired with the phone under that name,
+     * and connecting finds out whether its Remote Mouse speaks Bluetooth.
+     */
+    data class Found(val name: String, val mac: String, val rssi: Int, val at: Long, val confirmed: Boolean = true, val paired: Boolean = false)
 
     private val _found = MutableStateFlow<Map<String, Found>>(emptyMap())
     val found: StateFlow<Map<String, Found>> = _found
@@ -60,11 +64,16 @@ object Bluetooth {
 
     fun isOn(): Boolean = adapter()?.isEnabled == true
 
-    /** Scans while something (the computer list) wants it. */
+    /**
+     * Scans while something (the computer list) wants it. No filter in the radio: some computers put the Remote
+     * Mouse service only in the scan response, or advertise just their name, and a filtered scan misses them.
+     * Results are sorted out here instead, and paired computers (which often stop advertising) are added too.
+     */
     @Synchronized
     fun startScan() {
         scanning++
         if (callback != null || !granted() || !isOn()) return
+        addPaired()
         val scanner = adapter()?.bluetoothLeScanner ?: return
         val cb = object : ScanCallback() {
             override fun onScanResult(type: Int, r: ScanResult) = seen(r)
@@ -72,12 +81,16 @@ object Bluetooth {
             override fun onScanFailed(errorCode: Int) { Log.w(TAG, "scan failed $errorCode") }
         }
         runCatching {
-            scanner.startScan(
-                listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(Protocol.BLE_SERVICE)).build()),
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb,
-            )
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).apply {
+                if (Build.VERSION.SDK_INT >= 26) setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
+            }.build()
+            scanner.startScan(null, settings, cb)
             callback = cb
-        }.onFailure { Log.w(TAG, "can't scan", it) }
+        }.onFailure {
+            // Some phones refuse extended advertising settings: scan the plain way.
+            runCatching { scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb); callback = cb }
+                .onFailure { e -> Log.w(TAG, "can't scan", e) }
+        }
     }
 
     @Synchronized
@@ -98,12 +111,42 @@ object Bluetooth {
         startScan()
     }
 
+    /** Names of computers this phone knows: saved ones and ones answering on Wi-Fi right now. */
+    private fun knownIds(): Set<String> =
+        Computers.all.value.map { it.id }.toSet() + Discovery.seen.value.values.map { Computer.idFor(it.name) }
+
+    /** Paired devices named like a known computer: they may not advertise while paired, but can still be reached. */
+    private fun addPaired() {
+        val known = knownIds()
+        val now = System.currentTimeMillis()
+        runCatching { adapter()?.bondedDevices.orEmpty() }.getOrDefault(emptySet()).forEach { d ->
+            val name = runCatching { d.name }.getOrNull() ?: return@forEach
+            if (d.type == BluetoothDevice.DEVICE_TYPE_CLASSIC) return@forEach
+            if (Computer.idFor(name) !in known) return@forEach
+            val old = _found.value[d.address]
+            _found.value = _found.value + (d.address to (old?.copy(paired = true, at = now) ?: Found(name, d.address, -70, now, confirmed = false, paired = true)))
+        }
+    }
+
     private fun seen(r: ScanResult) {
-        val name = r.scanRecord?.deviceName ?: runCatching { r.device.name }.getOrNull() ?: return
+        val rec = r.scanRecord
+        val name = rec?.deviceName ?: runCatching { r.device.name }.getOrNull() ?: return
         val mac = r.device.address
-        _found.value = _found.value + (mac to Found(name, mac, r.rssi, System.currentTimeMillis()))
+        val service = ParcelUuid(Protocol.BLE_SERVICE)
+        val confirmed = rec?.serviceUuids?.contains(service) == true ||
+            (Build.VERSION.SDK_INT >= 29 && rec?.serviceSolicitationUuids?.contains(service) == true) ||
+            rec?.serviceData?.containsKey(service) == true
+        val old = _found.value[mac]
+        if (!confirmed && old?.confirmed != true && Computer.idFor(name) !in knownIds()) return
+        _found.value = _found.value + (mac to Found(name, mac, r.rssi, System.currentTimeMillis(),
+            confirmed = confirmed || old?.confirmed == true, paired = old?.paired == true || r.device.bondState == BluetoothDevice.BOND_BONDED))
         // A saved computer with the same name: remember it can be reached by Bluetooth too.
-        Computers.get(Computer.idFor(name))?.let { if (it.ble != mac) Computers.save(it.copy(ble = mac)) }
+        Computers.get(Computer.idFor(name))?.let { if (it.ble != mac && (confirmed || it.ble == null)) Computers.save(it.copy(ble = mac)) }
+    }
+
+    /** Marks [mac] as a real Remote Mouse computer (it answered over Bluetooth). */
+    fun confirmed(mac: String) {
+        _found.value[mac]?.let { _found.value = _found.value + (mac to it.copy(confirmed = true)) }
     }
 
     /** Computers found by Bluetooth that aren't saved yet (with either their name or this Bluetooth address). */
@@ -117,23 +160,41 @@ object Bluetooth {
 
     fun lastSeen(mac: String?): Long = mac?.let { _found.value[it]?.at } ?: 0L
 
-    /** Opens a Bluetooth connection to [mac] and reads the greeting; null if it doesn't work within 12 s. */
+    /**
+     * Opens a Bluetooth connection to [mac] and reads the greeting. Tries up to three times (Android's Bluetooth
+     * often fails a first connection with a generic error, "133"), refreshing its cached view of the device on
+     * the later tries; null if it doesn't work.
+     */
     suspend fun open(mac: String): Link.Conn? {
         if (!granted() || !isOn()) { Link.noteProblem(if (!isOn()) "Bluetooth is off" else "Nearby devices permission is off"); return null }
         val device = runCatching { adapter()?.getRemoteDevice(mac) }.getOrNull() ?: return null
-        val s = BleConn(app, device)
-        val ok = withTimeoutOrNull(12_000) { s.start() } ?: false
-        if (!ok) { s.close(); Link.noteProblem(s.problem ?: "No answer by Bluetooth"); return null }
-        return s
+        var problem: String? = null
+        for (attempt in 0 until 3) {
+            val s = BleConn(app, device, refresh = attempt > 0)
+            val ok = withTimeoutOrNull(10_000) { s.start() } ?: false
+            if (ok) { confirmed(mac); return s }
+            problem = s.problem ?: "No answer by Bluetooth"
+            s.close()
+            if (s.notRemoteMouse) break
+            kotlinx.coroutines.delay(400L * (attempt + 1))
+        }
+        Link.noteProblem(problem ?: "No answer by Bluetooth")
+        return null
     }
 
     /** One Bluetooth connection: writes one at a time (each waits for the last to be taken), pointer moves added together while waiting. */
-    private class BleConn(private val context: Context, private val device: BluetoothDevice) : Link.Conn {
+    private class BleConn(private val context: Context, private val device: BluetoothDevice, private val refresh: Boolean) : Link.Conn {
         override val address = "bt:" + device.address
         override lateinit var greeting: Protocol.Greeting
         private var key = ""
         @Volatile override var failed = false
         var problem: String? = null
+        /** It connected but has no Remote Mouse service: no point trying again. */
+        var notRemoteMouse = false
+        /** The most one write can carry: 20 bytes until a bigger MTU is agreed. */
+        @Volatile private var chunk = 20
+        private val greetingBuf = StringBuilder()
+        private var mtuAsked = false
 
         private var gatt: BluetoothGatt? = null
         private var char: BluetoothGattCharacteristic? = null
@@ -143,28 +204,51 @@ object Bluetooth {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val queue = ArrayDeque<String>()
         private val wake = Channel<Unit>(Channel.CONFLATED)
+        @Volatile private var discovering = false
 
         private val cb = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-                if (newState == BluetoothProfile.STATE_CONNECTED) g.requestMtu(Protocol.BLE_MTU)
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    if (refresh) refreshCache(g)
+                    // Older chips don't take a bigger MTU and never answer: carry on with 20-byte writes after a second.
+                    mtuAsked = runCatching { g.requestMtu(Protocol.BLE_MTU) }.getOrDefault(false)
+                    scope.launch {
+                        kotlinx.coroutines.delay(if (mtuAsked) 1500 else 0)
+                        if (!discovering) { discovering = true; g.discoverServices() }
+                    }
+                }
                 else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     if (!ready.isCompleted) { problem = "Couldn't connect by Bluetooth (status $status)"; ready.complete(false) }
                     closed.complete("Bluetooth disconnected")
                 }
             }
             override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS) chunk = (mtu - 3).coerceIn(20, 512)
                 runCatching { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
-                g.discoverServices()
+                if (!discovering) { discovering = true; g.discoverServices() }
             }
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-                val c = g.getService(Protocol.BLE_SERVICE)?.getCharacteristic(Protocol.BLE_CHAR)
-                if (c == null) { problem = "That device isn't running Remote Mouse"; ready.complete(false); return }
+                val service = g.getService(Protocol.BLE_SERVICE)
+                // Some server versions use another characteristic in the same service: take the one that can be written to.
+                val c = service?.getCharacteristic(Protocol.BLE_CHAR)
+                    ?: service?.characteristics?.firstOrNull { it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0 }
+                if (c == null) {
+                    problem = if (status != BluetoothGatt.GATT_SUCCESS) "Bluetooth couldn't read the computer's services" else "Its Bluetooth doesn't offer Remote Mouse (turn on Bluetooth in Remote Mouse on the computer)"
+                    notRemoteMouse = status == BluetoothGatt.GATT_SUCCESS
+                    ready.complete(false); return
+                }
                 char = c
-                g.setCharacteristicNotification(c, true)
-                val d = c.getDescriptor(Protocol.BLE_CCCD)
+                // Answers come back on this characteristic (or another in the service that notifies).
+                val listen = if (c.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0) c
+                    else service.characteristics.firstOrNull { it.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0 } ?: c
+                g.setCharacteristicNotification(listen, true)
+                val d = listen.getDescriptor(Protocol.BLE_CCCD)
                 if (d == null) { write(Protocol.BLE_HELLO.toByteArray()); return }
-                if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                else @Suppress("DEPRECATION") run { d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; g.writeDescriptor(d) }
+                val value = if (listen.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                val started = if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(d, value) == BluetoothGatt.GATT_SUCCESS
+                    else @Suppress("DEPRECATION") run { d.value = value; g.writeDescriptor(d) }
+                if (!started) write(Protocol.BLE_HELLO.toByteArray())
             }
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
                 write(Protocol.BLE_HELLO.toByteArray())
@@ -179,14 +263,25 @@ object Bluetooth {
             }
         }
 
+        /** The greeting can arrive in several pieces when the packets are small: gather them until it's complete. */
         private fun received(value: ByteArray) {
+            if (ready.isCompleted) return
             val text = String(value, Charsets.UTF_8)
-            if (text.startsWith("SIN") && !ready.isCompleted) {
-                val parsed = Protocol.parseBleGreeting(text)
-                if (parsed == null) { problem = "It answered, but not like Remote Mouse does"; ready.complete(false); return }
-                greeting = parsed.first; key = parsed.second
-                ready.complete(true)
-            }
+            if (text.startsWith("SIN")) greetingBuf.setLength(0)
+            if (greetingBuf.isEmpty() && !text.startsWith("SIN")) return
+            greetingBuf.append(text)
+            val all = greetingBuf.toString()
+            val len = all.takeIf { it.length >= 6 }?.substring(3, 6)?.trim()?.toIntOrNull()
+            if (len != null && all.toByteArray(Charsets.UTF_8).size < 6 + len) return // more to come
+            val parsed = Protocol.parseBleGreeting(all)
+            if (parsed == null) { problem = "It answered, but not like Remote Mouse does"; ready.complete(false); return }
+            greeting = parsed.first; key = parsed.second
+            ready.complete(true)
+        }
+
+        /** Android caches a device's services; a stale cache after a server update hides the Remote Mouse service. */
+        private fun refreshCache(g: BluetoothGatt) {
+            runCatching { g.javaClass.getMethod("refresh").invoke(g) }
         }
 
         suspend fun start(): Boolean {
@@ -225,14 +320,20 @@ object Bluetooth {
                 if (next == null) { wake.receive(); continue }
                 var payload = next.toByteArray(Charsets.UTF_8)
                 if (greeting.version >= Protocol.FRAMED_FROM) payload = Protocol.frameBle(payload, key)
-                writeDone = CompletableDeferred()
-                if (!write(payload)) {
-                    // Busy: try once more a moment later, then give up on the connection.
-                    kotlinx.coroutines.delay(30)
+                // Split into pieces the link can carry (20 bytes on older Bluetooth).
+                var at = 0
+                while (at < payload.size) {
+                    val piece = payload.copyOfRange(at, minOf(payload.size, at + chunk))
+                    at += piece.size
                     writeDone = CompletableDeferred()
-                    if (!write(payload)) { failed = true; closed.complete("a Bluetooth write failed"); return }
+                    if (!write(piece)) {
+                        // Busy: try once more a moment later, then give up on the connection.
+                        kotlinx.coroutines.delay(30)
+                        writeDone = CompletableDeferred()
+                        if (!write(piece)) { failed = true; closed.complete("a Bluetooth write failed"); return }
+                    }
+                    withTimeoutOrNull(600) { writeDone.await() }
                 }
-                withTimeoutOrNull(600) { writeDone.await() }
             }
         }
 

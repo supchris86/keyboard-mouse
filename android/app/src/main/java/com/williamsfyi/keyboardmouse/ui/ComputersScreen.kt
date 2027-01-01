@@ -88,7 +88,10 @@ fun ComputersScreen(bluetoothAllowed: Boolean, onAllow: () -> Unit, onOpen: () -
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val found = remember(seen, computers, now) { Discovery.unsaved() }
-    val bleFound = remember(nearby, computers, now) { Bluetooth.unsaved() }
+    // A computer found both ways is one card (Wi-Fi first); the Bluetooth list keeps only the others.
+    val bleAll = remember(nearby, computers, now) { Bluetooth.unsaved() }
+    val bleByName = bleAll.associateBy { Computer.idFor(it.name) }
+    val bleFound = bleAll.filter { b -> found.none { Computer.idFor(it.name) == Computer.idFor(b.name) } }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -117,15 +120,16 @@ fun ComputersScreen(bluetoothAllowed: Boolean, onAllow: () -> Unit, onOpen: () -
             if (found.isNotEmpty()) {
                 item { Text("Found on this network", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
                 items(found, key = { "found-" + it.address }) { s ->
+                    val ble = bleByName[Computer.idFor(s.name)]
                     OutlinedCard(onClick = {
-                        val c = Computer(Computer.idFor(s.name), s.name, addresses = listOf(s.address), lastUsed = System.currentTimeMillis())
+                        val c = Computer(Computer.idFor(s.name), s.name, addresses = listOf(s.address), ble = ble?.mac, lastUsed = System.currentTimeMillis())
                         Computers.save(c); Link.connect(c); onOpen()
                     }, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Computer, null)
                             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                                 Text(s.name, style = MaterialTheme.typography.titleMedium)
-                                Text("${viaOf(s.address)} · ${s.address}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${viaOf(s.address)} · ${s.address}" + (if (ble != null) " · Bluetooth" else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
@@ -143,7 +147,11 @@ fun ComputersScreen(bluetoothAllowed: Boolean, onAllow: () -> Unit, onOpen: () -
                             Icon(Icons.Rounded.Bluetooth, null)
                             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                                 Text(f.name, style = MaterialTheme.typography.titleMedium)
-                                Text("Bluetooth · " + signal(f.rssi), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(when {
+                                    f.confirmed -> "Bluetooth · " + signal(f.rssi)
+                                    f.paired -> "Paired by Bluetooth · checked when you connect"
+                                    else -> "Bluetooth · checked when you connect"
+                                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
