@@ -151,6 +151,8 @@ object Protocol {
     const val PREVIOUS = "abr  2 3"
     const val NEXT = "abr  2 4"
     const val PLAY_PAUSE = "abr  2 7"
+    /** Asks the server to send what's on screen and playing now (to UDP 2009). */
+    const val STATUS_REQUEST = "swr  0"
     const val RESTART = "mpr  2 1"
     const val SHUT_DOWN = "mpr  2 2"
     const val LOG_OFF = "mpr  2 3"

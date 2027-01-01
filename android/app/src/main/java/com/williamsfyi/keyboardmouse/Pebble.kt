@@ -67,7 +67,7 @@ object Pebble {
         when (c) {
             Cmd.HELLO -> tell()
             Cmd.CONNECT -> Computers.get(Prefs.now.lastComputer)?.let { Link.connect(it) }
-            Cmd.PLAY -> Link.send(Protocol.PLAY_PAUSE)
+            Cmd.PLAY -> { Link.send(Protocol.PLAY_PAUSE); NowPlaying.toggled() }
             Cmd.VOL_UP -> Link.send(Protocol.VOLUME_UP)
             Cmd.VOL_DOWN -> Link.send(Protocol.VOLUME_DOWN)
             Cmd.NEXT -> Link.send(Protocol.NEXT)

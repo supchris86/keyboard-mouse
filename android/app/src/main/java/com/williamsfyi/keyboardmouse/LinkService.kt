@@ -37,7 +37,7 @@ class LinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            PLAY -> Link.send(Protocol.PLAY_PAUSE)
+            PLAY -> { Link.send(Protocol.PLAY_PAUSE); NowPlaying.toggled() }
             DOWN -> Link.send(Protocol.VOLUME_DOWN)
             UP -> Link.send(Protocol.VOLUME_UP)
             NEXT -> Link.send(Protocol.NEXT)

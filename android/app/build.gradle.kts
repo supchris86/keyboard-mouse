@@ -17,8 +17,8 @@ android {
         applicationId = "com.williamsfyi.keyboardmouse"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.1.3"
+        versionCode = 7
+        versionName = "1.2.0"
     }
 
     buildTypes {

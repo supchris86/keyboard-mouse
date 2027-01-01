@@ -43,3 +43,7 @@
 - The password exchange is the same as over TCP; its reply notifies as `cin  7success` / `cin  4fail`.
 - Commands are written to the characteristic as password + command. From ver 500 each write is framed:
   `0x23 | f32 3.0 | payload[i] ^ key[i % len(key)] ^ "abcsxdeg4"[i % 9]` (little endian).
+
+## Now playing (server → phone)
+- Newer servers send UDP to the phone's port 2009, framed like the commands (the 38-byte header). Payload: `snp` + JSON `{"state":"playing"|"paused"|…,"app","title","artist"}`, or `swi` + JSON (the window in front).
+- `swr  0` asks the server to send the current state.

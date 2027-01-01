@@ -156,9 +156,11 @@ object Link {
             }
             failures = 0
             session = s
+            NowPlaying.reset()
             Computers.connected(cur, s.address, s.greeting)
             _state.value = State(Phase.Connected, Computers.get(cur.id) ?: cur, s.address, s.greeting)
             sendSpeeds()
+            if (!s.address.startsWith("bt:") && s.greeting.version >= Protocol.PRECISE_FROM) send(Protocol.STATUS_REQUEST)
             val (why, better) = watch(s, cur)
             Log.i(TAG, "connection to ${s.address} ended: $why")
             session = null

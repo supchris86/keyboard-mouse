@@ -34,6 +34,7 @@ class App : Application() {
         Discovery.init(this)
         Bluetooth.init(this)
         Link.init(this)
+        NowPlaying.init()
         Pebble.init(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) { visible++; main.removeCallbacks(letGo) }
