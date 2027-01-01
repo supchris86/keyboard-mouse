@@ -1,0 +1,28 @@
+{
+  "name": "keyboard-mouse",
+  "author": "supchris86",
+  "version": "1.0.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Keyboard & Mouse",
+    "uuid": "5b0e6f1c-9d1a-4f0e-a6b2-3c8d7e4f1a29",
+    "sdkVersion": "3",
+    "projectType": "native",
+    "enableMultiJS": false,
+    "targetPlatforms": ["aplite", "basalt", "chalk", "diorite", "emery", "flint", "gabbro"],
+    "watchapp": { "watchface": false },
+    "messageKeys": {
+      "CMD": 0,
+      "STATE": 1,
+      "NAME": 2,
+      "OS": 3
+    },
+    "resources": {
+      "media": [
+        { "type": "bitmap", "name": "IMAGE_MENU_ICON", "file": "images/menu_icon.png", "menuIcon": true }
+      ]
+    }
+  }
+}
