@@ -168,13 +168,21 @@ object Link {
         }
     }
 
-    /** Wi-Fi first (every address, then a search by name); Bluetooth if Wi-Fi can't reach it. */
+    /**
+     * Wi-Fi first (every address, then a search by name); Bluetooth if Wi-Fi can't reach it. "Connect by" in
+     * Settings can leave out either.
+     */
     private suspend fun openAny(cur: Computer): Conn? {
-        val hasIp = (cur.allAddresses.isNotEmpty() || Discovery.seen.value.values.any { Computer.idFor(it.name) == cur.id })
-        if (hasIp) open(cur)?.let { return it }
-        val found = Discovery.quickScan(if (hasIp || cur.ble == null) 2000 else 800).values.filter { Computer.idFor(it.name) == cur.id }.map { it.address }
-        if (found.isNotEmpty()) open(cur, found)?.let { return it }
-        return cur.ble?.let { Bluetooth.open(it) }
+        val by = Prefs.now.connectBy
+        if (by.wifi) {
+            val hasIp = (cur.allAddresses.isNotEmpty() || Discovery.seen.value.values.any { Computer.idFor(it.name) == cur.id })
+            if (hasIp) open(cur)?.let { return it }
+            val found = Discovery.quickScan(if (hasIp || cur.ble == null || !by.bluetooth) 2000 else 800).values.filter { Computer.idFor(it.name) == cur.id }.map { it.address }
+            if (found.isNotEmpty()) open(cur, found)?.let { return it }
+        }
+        if (!by.bluetooth) return null
+        if (cur.ble == null) { if (!by.wifi) noteProblem("Not found by Bluetooth yet (open the computer list nearby)"); return null }
+        return Bluetooth.open(cur.ble)
     }
 
     private suspend fun scopeActive() = kotlin.coroutines.coroutineContext.isActive
@@ -222,8 +230,9 @@ object Link {
                 while (isActive) {
                     withTimeoutOrNull(20_000) { poke.receive() }
                     if (s.failed) return@async "a Bluetooth write failed"
+                    if (!Prefs.now.connectBy.bluetooth) return@async "Bluetooth turned off in Settings"
                     val cur = Computers.get(c.id) ?: c
-                    if (cur.allAddresses.isNotEmpty()) open(cur)?.let { better = it; return@async "Wi-Fi is back" }
+                    if (Prefs.now.connectBy.wifi && cur.allAddresses.isNotEmpty()) open(cur)?.let { better = it; return@async "Wi-Fi is back" }
                 }
                 return@async "cancelled"
             }
@@ -238,6 +247,7 @@ object Link {
                 if (last >= started) answered = true
                 if (answered && System.currentTimeMillis() - last > 7000) return@async "stopped answering"
                 if (s.failed) return@async "a send failed"
+                if (!Prefs.now.connectBy.wifi) return@async "Wi-Fi turned off in Settings"
             }
             "cancelled"
         }

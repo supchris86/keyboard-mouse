@@ -32,7 +32,7 @@ import com.williamsfyi.keyboardmouse.Prefs
 import com.williamsfyi.keyboardmouse.Settings
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val s by Prefs.settings.collectAsState()
@@ -53,6 +53,33 @@ fun SettingsScreen(onBack: () -> Unit) {
             SwitchItem("Keep the screen on", "While the remote is open", s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
 
             Heading("Connection")
+            ListItem(
+                headlineContent = { Text("Connect by") },
+                supportingContent = {
+                    Column {
+                        Text(when (s.connectBy) {
+                            com.williamsfyi.keyboardmouse.ConnectBy.Both -> "Wi-Fi first; Bluetooth when Wi-Fi can't reach the computer"
+                            com.williamsfyi.keyboardmouse.ConnectBy.WiFi -> "Bluetooth computers aren't looked for or used"
+                            com.williamsfyi.keyboardmouse.ConnectBy.Bluetooth -> "Only computers nearby by Bluetooth"
+                        })
+                        androidx.compose.foundation.layout.Row(Modifier.padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                            val all = com.williamsfyi.keyboardmouse.ConnectBy.entries
+                            all.forEachIndexed { i, c ->
+                                androidx.compose.material3.ToggleButton(
+                                    checked = s.connectBy == c,
+                                    onCheckedChange = { set { st -> st.copy(connectBy = c) }; Link.retryNow() },
+                                    shapes = when (i) {
+                                        0 -> androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        all.lastIndex -> androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                        else -> androidx.compose.material3.ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(when (c) { com.williamsfyi.keyboardmouse.ConnectBy.Both -> "Both"; com.williamsfyi.keyboardmouse.ConnectBy.WiFi -> "Wi-Fi"; else -> "Bluetooth" }, maxLines = 1) }
+                            }
+                        }
+                    }
+                },
+            )
             SwitchItem("Connect when the app opens", "To the computer you used last", s.autoConnect) { v -> set { it.copy(autoConnect = v) } }
             SwitchItem("Stay connected in the background", "A notification with play/pause and volume keeps the connection", s.background) { v ->
                 if (v && Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)

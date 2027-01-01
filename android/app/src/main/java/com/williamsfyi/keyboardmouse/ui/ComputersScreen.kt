@@ -83,13 +83,15 @@ fun ComputersScreen(bluetoothAllowed: Boolean, onAllow: () -> Unit, onOpen: () -
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Computer?>(null) }
     val nearby by Bluetooth.found.collectAsState()
-    DisposableEffect(Unit) { Discovery.startScan(); onDispose { Discovery.stopScan() } }
-    DisposableEffect(bluetoothAllowed) { Bluetooth.startScan(); onDispose { Bluetooth.stopScan() } }
+    val settings by com.williamsfyi.keyboardmouse.Prefs.settings.collectAsState()
+    val by = settings.connectBy
+    DisposableEffect(by.wifi) { if (by.wifi) Discovery.startScan(); onDispose { if (by.wifi) Discovery.stopScan() } }
+    DisposableEffect(bluetoothAllowed, by.bluetooth) { if (by.bluetooth) Bluetooth.startScan(); onDispose { if (by.bluetooth) Bluetooth.stopScan() } }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val found = remember(seen, computers, now) { Discovery.unsaved() }
+    val found = remember(seen, computers, now, by) { if (by.wifi) Discovery.unsaved() else emptyList() }
     // A computer found both ways is one card (Wi-Fi first); the Bluetooth list keeps only the others.
-    val bleAll = remember(nearby, computers, now) { Bluetooth.unsaved() }
+    val bleAll = remember(nearby, computers, now, by) { if (by.bluetooth) Bluetooth.unsaved() else emptyList() }
     val bleByName = bleAll.associateBy { Computer.idFor(it.name) }
     val bleFound = bleAll.filter { b -> found.none { Computer.idFor(it.name) == Computer.idFor(b.name) } }
 
@@ -110,7 +112,7 @@ fun ComputersScreen(bluetoothAllowed: Boolean, onAllow: () -> Unit, onOpen: () -
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { LocalNetworkNotice(onAllow) }
-            problem?.let { p -> item { OutlinedCard(Modifier.fillMaxWidth()) { Text(p, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } } }
+            if (by.wifi) problem?.let { p -> item { OutlinedCard(Modifier.fillMaxWidth()) { Text(p, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } } }
             items(computers, key = { it.id }) { c ->
                 val live = c.allAddresses.mapNotNull { a -> seen[a]?.takeIf { now - it.at < 8000 } }.maxByOrNull { it.at }
                     ?: seen.values.filter { Computer.idFor(it.name) == c.id && now - it.at < 8000 }.maxByOrNull { it.at }
@@ -158,7 +160,8 @@ fun ComputersScreen(bluetoothAllowed: Boolean, onAllow: () -> Unit, onOpen: () -
                     }
                 }
             }
-            if (!bluetoothAllowed) item {
+            if (!by.bluetooth) Unit
+            else if (!bluetoothAllowed) item {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Bluetooth, null)

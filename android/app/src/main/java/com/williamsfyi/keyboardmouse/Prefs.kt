@@ -5,6 +5,12 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+enum class ConnectBy(val label: String) {
+    Both("Wi-Fi and Bluetooth"), WiFi("Wi-Fi only"), Bluetooth("Bluetooth only");
+    val wifi get() = this != Bluetooth
+    val bluetooth get() = this != WiFi
+}
+
 /** Settings. */
 data class Settings(
     /** The server's pointer speed, 1 (fastest) … 20 (slowest); shown as a slider the other way round. */
@@ -24,6 +30,8 @@ data class Settings(
     /** Stay connected with the app closed (a notification with media buttons; needed for the Pebble remote). */
     val background: Boolean = false,
     val pebble: Boolean = false,
+    /** How to reach computers: both (Wi-Fi first, Bluetooth when Wi-Fi fails), Wi-Fi only, or Bluetooth only. */
+    val connectBy: ConnectBy = ConnectBy.Both,
     val lastComputer: String? = null,
 )
 
@@ -50,6 +58,7 @@ object Prefs {
             background = prefs.getBoolean("background", d.background),
             pebble = prefs.getBoolean("pebble", d.pebble),
             lastComputer = prefs.getString("lastComputer", null),
+            connectBy = runCatching { ConnectBy.valueOf(prefs.getString("connectBy", null) ?: "Both") }.getOrDefault(ConnectBy.Both),
         )
     }
 
@@ -60,7 +69,7 @@ object Prefs {
             .putInt("trackSpeed", s.trackSpeed).putInt("scrollSpeed", s.scrollSpeed).putBoolean("acceleration", s.acceleration)
             .putBoolean("naturalScroll", s.naturalScroll).putBoolean("tapToClick", s.tapToClick).putBoolean("haptics", s.haptics)
             .putBoolean("volumeKeys", s.volumeKeys).putBoolean("keepScreenOn", s.keepScreenOn).putBoolean("autoConnect", s.autoConnect)
-            .putBoolean("background", s.background).putBoolean("pebble", s.pebble).putString("lastComputer", s.lastComputer)
+            .putBoolean("background", s.background).putBoolean("pebble", s.pebble).putString("lastComputer", s.lastComputer).putString("connectBy", s.connectBy.name)
             .apply()
     }
 }

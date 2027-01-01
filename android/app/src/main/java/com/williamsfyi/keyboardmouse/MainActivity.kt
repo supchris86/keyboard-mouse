@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
     var bluetoothAllowed by mutableStateOf(false)
 
     /** Nearby devices: the local network (Android 17) and Bluetooth, one question. */
-    private fun nearbyPermissions() = (if (LocalNetwork.needed()) arrayOf(LocalNetwork.PERMISSION) else emptyArray()) + Bluetooth.permissions()
+    private fun nearbyPermissions() = (if (LocalNetwork.needed() && Prefs.now.connectBy.wifi) arrayOf(LocalNetwork.PERMISSION) else emptyArray()) +
+        (if (Prefs.now.connectBy.bluetooth) Bluetooth.permissions() else emptyArray())
 
     /** Asks for Nearby devices; once refused for good, opens the app's settings page instead. */
     fun allowLocalNetwork() {
@@ -69,7 +70,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         bluetoothAllowed = Bluetooth.granted()
-        if ((!LocalNetwork.check(this) || !bluetoothAllowed) && !asked) allowLocalNetwork()
+        val by = Prefs.now.connectBy
+        if (((!LocalNetwork.check(this) && by.wifi) || (!bluetoothAllowed && by.bluetooth)) && !asked) allowLocalNetwork()
         // Back on screen: reconnect to the computer in use (or the last one) straight away.
         val last = Computers.get(Prefs.now.lastComputer) ?: return
         if (Link.state.value.phase == Link.Phase.Idle && (Prefs.now.autoConnect || screen == Screen.Remote)) Link.connect(last)
