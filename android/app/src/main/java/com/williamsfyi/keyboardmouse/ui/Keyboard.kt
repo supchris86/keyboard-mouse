@@ -115,23 +115,17 @@ fun press(key: String, mods: SnapshotStateList<String>) {
 fun KeysPanel(mac: Boolean, mods: SnapshotStateList<String>, modifier: Modifier = Modifier) {
     val cmd = if (mac) "cmd" else "ctrl"
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("esc" to "Esc", "tab" to "Tab", "RTN" to "Enter", "BAS" to "⌫", "delete" to "Del").forEach { (k, l) -> KeyButton(l) { press(k, mods) } }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("home" to "Home", "end" to "End", "pageup" to "PgUp", "pagedown" to "PgDn").forEach { (k, l) -> KeyButton(l) { press(k, mods) } }
-                }
-            }
-            // Arrow keys.
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledTonalIconButton(onClick = { press("UP", mods) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.KeyboardArrowUp, "Up") }
-                Row {
-                    FilledTonalIconButton(onClick = { press("LF", mods) }, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Left") }
-                    FilledTonalIconButton(onClick = { press("DW", mods) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, "Down") }
-                    FilledTonalIconButton(onClick = { press("RT", mods) }, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Right") }
-                }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("esc" to "Esc", "tab" to "Tab", "RTN" to "Enter", "BAS" to "⌫", "delete" to "Del",
+                "home" to "Home", "end" to "End", "pageup" to "PgUp", "pagedown" to "PgDn").forEach { (k, l) -> KeyButton(l) { press(k, mods) } }
+        }
+        // The arrow keys, laid out as on a keyboard.
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilledTonalIconButton(onClick = { press("UP", mods) }, modifier = Modifier.size(width = 72.dp, height = 52.dp)) { Icon(Icons.Rounded.KeyboardArrowUp, "Up") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilledTonalIconButton(onClick = { press("LF", mods) }, modifier = Modifier.size(width = 72.dp, height = 52.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Left") }
+                FilledTonalIconButton(onClick = { press("DW", mods) }, modifier = Modifier.size(width = 72.dp, height = 52.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, "Down") }
+                FilledTonalIconButton(onClick = { press("RT", mods) }, modifier = Modifier.size(width = 72.dp, height = 52.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Right") }
             }
         }
         Text("Function keys", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

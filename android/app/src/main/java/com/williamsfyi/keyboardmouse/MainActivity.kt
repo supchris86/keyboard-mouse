@@ -1,7 +1,10 @@
 package com.williamsfyi.keyboardmouse
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -21,6 +24,17 @@ enum class Screen { Computers, Remote, Settings }
 class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf(Screen.Computers)
     private var back = Screen.Computers
+    private var asked = false
+
+    private val askLocal = registerForActivityResult(ActivityResultContracts.RequestPermission()) { LocalNetwork.check(this) }
+
+    /** Asks for the local network permission; once refused for good, opens the app's settings page instead. */
+    fun allowLocalNetwork() {
+        if (!LocalNetwork.needed()) return
+        if (asked && !shouldShowRequestPermissionRationale(LocalNetwork.PERMISSION)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } else { asked = true; askLocal.launch(LocalNetwork.PERMISSION) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -36,8 +50,8 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.Computers) { screen = if (screen == Screen.Settings) back else Screen.Computers }
                 AnimatedContent(screen, label = "screen") { s ->
                     when (s) {
-                        Screen.Computers -> ComputersScreen(onOpen = { screen = Screen.Remote }, onSettings = { back = Screen.Computers; screen = Screen.Settings })
-                        Screen.Remote -> RemoteScreen(onComputers = { screen = Screen.Computers }, onSettings = { back = Screen.Remote; screen = Screen.Settings })
+                        Screen.Computers -> ComputersScreen(onAllow = { allowLocalNetwork() }, onOpen = { screen = Screen.Remote }, onSettings = { back = Screen.Computers; screen = Screen.Settings })
+                        Screen.Remote -> RemoteScreen(onAllow = { allowLocalNetwork() }, onComputers = { screen = Screen.Computers }, onSettings = { back = Screen.Remote; screen = Screen.Settings })
                         Screen.Settings -> SettingsScreen(onBack = { screen = back })
                     }
                 }
@@ -47,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (!LocalNetwork.check(this) && !asked) allowLocalNetwork()
         // Back on screen: reconnect to the computer in use (or the last one) straight away.
         val last = Computers.get(Prefs.now.lastComputer) ?: return
         if (Link.state.value.phase == Link.Phase.Idle && (Prefs.now.autoConnect || screen == Screen.Remote)) Link.connect(last)

@@ -53,6 +53,8 @@ object Link {
         val address: String? = null,
         val greeting: Protocol.Greeting? = null,
         val attempt: Int = 0,
+        /** Why the last try failed, in plain words (shown under the computer's name). */
+        val problem: String? = null,
     ) {
         val connected get() = phase == Phase.Connected
         val via get() = address?.let { viaOf(it) }
@@ -94,6 +96,11 @@ object Link {
         engine = scope.launch { loop(c) }
     }
 
+    /** Try again now (after the local network permission is granted, say). */
+    fun retryNow() { poke.trySend(Unit) }
+
+    @Volatile private var lastProblem: String? = null
+
     fun disconnect() {
         engine?.cancel(); engine = null
         session?.close(); session = null
@@ -123,7 +130,7 @@ object Link {
             }
             if (s == null) {
                 failures++
-                _state.value = _state.value.copy(phase = if (failures >= 2) Phase.NotFound else Phase.Reconnecting, attempt = failures)
+                _state.value = _state.value.copy(phase = if (failures >= 2) Phase.NotFound else Phase.Reconnecting, attempt = failures, problem = lastProblem)
                 // Quick at first, then every few seconds; a poke (network change) tries again at once.
                 withTimeoutOrNull(minOf(1000L * failures, 5000L)) { poke.receive() }
                 continue
@@ -206,6 +213,18 @@ object Link {
         why
     }
 
+    /** A failed try in plain words. */
+    private fun describe(e: Exception): String = when {
+        e is SecurityException || e.message?.contains("EPERM") == true || e.message?.contains("Operation not permitted") == true ->
+            "Local network access is off for this app"
+        e is java.net.SocketTimeoutException -> "No answer (is the computer on and Remote Mouse running?)"
+        e is java.net.ConnectException && e.message?.contains("ECONNREFUSED") == true -> "Remote Mouse isn't running on it"
+        e is java.net.UnknownHostException -> "Can't find that name"
+        e is java.net.NoRouteToHostException || e.message?.contains("EHOSTUNREACH") == true || e.message?.contains("ENETUNREACH") == true -> "Not on this network"
+        e is java.io.EOFException || e is IllegalStateException -> "It answered, but not like Remote Mouse does"
+        else -> e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
+    }
+
     /** One open connection. */
     private class Session(val address: String, private val socket: Socket, val greeting: Protocol.Greeting) {
         private val out: OutputStream = socket.getOutputStream()
@@ -279,6 +298,8 @@ object Link {
                     Session(ip.hostAddress ?: address, socket, greeting)
                 } catch (e: Exception) {
                     runCatching { socket.close() }
+                    lastProblem = describe(e)
+                    Log.i(TAG, "$address: $lastProblem", e)
                     null
                 }
             }

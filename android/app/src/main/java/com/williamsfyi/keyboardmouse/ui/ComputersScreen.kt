@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 /** Every computer: saved ones first (with where each was last seen), then ones found on the network. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ComputersScreen(onOpen: () -> Unit, onSettings: () -> Unit) {
+fun ComputersScreen(onAllow: () -> Unit, onOpen: () -> Unit, onSettings: () -> Unit) {
     val computers by Computers.all.collectAsState()
     val seen by Discovery.seen.collectAsState()
     val link by Link.state.collectAsState()
@@ -101,6 +101,7 @@ fun ComputersScreen(onOpen: () -> Unit, onSettings: () -> Unit) {
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { LocalNetworkNotice(onAllow) }
             problem?.let { p -> item { OutlinedCard(Modifier.fillMaxWidth()) { Text(p, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } } }
             items(computers, key = { it.id }) { c ->
                 val live = c.allAddresses.mapNotNull { a -> seen[a]?.takeIf { now - it.at < 8000 } }.maxByOrNull { it.at }

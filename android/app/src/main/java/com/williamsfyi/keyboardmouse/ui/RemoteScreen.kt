@@ -83,7 +83,7 @@ private enum class Panel(val label: String) { Touchpad("Touchpad"), Keys("Keys")
 /** The remote: which computer (tap to switch), the touchpad, keys, and media and power. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun RemoteScreen(onComputers: () -> Unit, onSettings: () -> Unit) {
+fun RemoteScreen(onAllow: () -> Unit, onComputers: () -> Unit, onSettings: () -> Unit) {
     val state by Link.state.collectAsState()
     val settings by Prefs.settings.collectAsState()
     val computers by Computers.all.collectAsState()
@@ -140,6 +140,7 @@ fun RemoteScreen(onComputers: () -> Unit, onSettings: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(pad).imePadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
             // Invisible: takes what the phone's keyboard types.
             AndroidView(factory = { ctx -> KeyCatcher(ctx, mods = { mods.toList() }, used = { mods.clear() }).also { catcher = it } }, modifier = Modifier.size(1.dp))
+            LocalNetworkNotice(onAllow, Modifier.padding(bottom = 12.dp))
             if (state.phase == Link.Phase.NeedsPassword) PasswordNotice()
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                 Panel.entries.forEachIndexed { i, p ->
@@ -172,15 +173,15 @@ private fun StatusLine(s: Link.State) {
         Link.Phase.Connected -> listOfNotNull("Connected", s.via, s.greeting?.osName).joinToString(" · ") to false
         Link.Phase.Connecting -> "Connecting…" to true
         Link.Phase.Reconnecting -> "Reconnecting…" to true
-        Link.Phase.NotFound -> "Can't reach it · still trying" to true
+        Link.Phase.NotFound -> (s.problem?.let { "$it · still trying" } ?: "Can't reach it · still trying") to true
         Link.Phase.NeedsPassword -> "Asks for a password" to false
         Link.Phase.Idle -> "Tap ▾ to choose a computer" to false
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (busy) LoadingIndicator(Modifier.size(16.dp).padding(end = 4.dp))
+        if (busy) LoadingIndicator(Modifier.size(20.dp))
         else Box(Modifier.size(8.dp).clip(CircleShape).background(if (s.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
