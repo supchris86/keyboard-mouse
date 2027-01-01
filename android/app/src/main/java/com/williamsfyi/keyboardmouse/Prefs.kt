@@ -5,6 +5,12 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+enum class Natural(val label: String) {
+    Off("Off"), On("On"), MacsOnly("Macs only");
+    /** Whether scrolling is natural on this computer. */
+    fun on(mac: Boolean) = this == On || (this == MacsOnly && mac)
+}
+
 enum class ConnectBy(val label: String) {
     Both("Wi-Fi and Bluetooth"), WiFi("Wi-Fi only"), Bluetooth("Bluetooth only");
     val wifi get() = this != Bluetooth
@@ -19,7 +25,10 @@ data class Settings(
     val scrollSpeed: Int = 25,
     /** The server's pointer acceleration (servers from 500). */
     val acceleration: Boolean = true,
-    val naturalScroll: Boolean = false,
+    /** Which way two fingers scroll: content follows the fingers (natural, as on a Mac) or the classic way. */
+    val natural: Natural = Natural.MacsOnly,
+    /** A quick two-finger flick keeps scrolling and slows to a stop, as on a Mac trackpad. */
+    val momentum: Boolean = true,
     val tapToClick: Boolean = true,
     val haptics: Boolean = true,
     /** The phone's volume buttons change the computer's volume while the touchpad is open. */
@@ -49,7 +58,10 @@ object Prefs {
             trackSpeed = prefs.getInt("trackSpeed", d.trackSpeed),
             scrollSpeed = prefs.getInt("scrollSpeed", d.scrollSpeed),
             acceleration = prefs.getBoolean("acceleration", d.acceleration),
-            naturalScroll = prefs.getBoolean("naturalScroll", d.naturalScroll),
+            // Before 1.1.3 natural scrolling was a switch: keep what was chosen.
+            natural = prefs.getString("natural", null)?.let { n -> runCatching { Natural.valueOf(n) }.getOrNull() }
+                ?: if (prefs.contains("naturalScroll")) (if (prefs.getBoolean("naturalScroll", false)) Natural.On else Natural.MacsOnly) else d.natural,
+            momentum = prefs.getBoolean("momentum", d.momentum),
             tapToClick = prefs.getBoolean("tapToClick", d.tapToClick),
             haptics = prefs.getBoolean("haptics", d.haptics),
             volumeKeys = prefs.getBoolean("volumeKeys", d.volumeKeys),
@@ -67,7 +79,7 @@ object Prefs {
         _s.value = s
         prefs.edit()
             .putInt("trackSpeed", s.trackSpeed).putInt("scrollSpeed", s.scrollSpeed).putBoolean("acceleration", s.acceleration)
-            .putBoolean("naturalScroll", s.naturalScroll).putBoolean("tapToClick", s.tapToClick).putBoolean("haptics", s.haptics)
+            .putString("natural", s.natural.name).putBoolean("momentum", s.momentum).putBoolean("tapToClick", s.tapToClick).putBoolean("haptics", s.haptics)
             .putBoolean("volumeKeys", s.volumeKeys).putBoolean("keepScreenOn", s.keepScreenOn).putBoolean("autoConnect", s.autoConnect)
             .putBoolean("background", s.background).putBoolean("pebble", s.pebble).putString("lastComputer", s.lastComputer).putString("connectBy", s.connectBy.name)
             .apply()

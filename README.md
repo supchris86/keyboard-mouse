@@ -18,7 +18,7 @@ How the server is spoken to is written up in [PROTOCOL.md](PROTOCOL.md).
 
 ## Features
 
-- **Touchpad**: tap to click, tap-and-drag, two-finger scroll (both directions) and right-click, three-finger
+- **Touchpad**: tap to click, tap-and-drag, two-finger scroll (both directions, natural on Macs, with momentum) and right-click, three-finger
   middle click, a scroll strip, and held left/middle/right buttons. Precise (fractional) movement on new servers.
 - **Keyboard**: types with the phone's own keyboard; Ctrl/Alt/Shift/Win (or ⌘/Option on a Mac) for shortcuts;
   arrows, Home/End, PgUp/PgDn, F1–F12; everyday shortcuts for Windows or Mac.

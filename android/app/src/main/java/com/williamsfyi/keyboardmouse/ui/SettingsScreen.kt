@@ -47,7 +47,33 @@ fun SettingsScreen(onBack: () -> Unit) {
             SliderItem("Scroll speed", s.scrollSpeed.toFloat(), 1f..50f) { v -> set { it.copy(scrollSpeed = v.roundToInt()) }; Link.sendSpeeds() }
             SwitchItem("Pointer acceleration", "Faster movements go further", s.acceleration) { v -> set { it.copy(acceleration = v) }; Link.sendSpeeds() }
             SwitchItem("Tap to click", null, s.tapToClick) { v -> set { it.copy(tapToClick = v) } }
-            SwitchItem("Natural scrolling", "Content follows your fingers", s.naturalScroll) { v -> set { it.copy(naturalScroll = v) } }
+            ListItem(
+                headlineContent = { Text("Natural scrolling") },
+                supportingContent = {
+                    Column {
+                        Text(when (s.natural) {
+                            com.williamsfyi.keyboardmouse.Natural.On -> "Content follows your fingers on every computer"
+                            com.williamsfyi.keyboardmouse.Natural.Off -> "Fingers move the scroll bar, the classic way"
+                            com.williamsfyi.keyboardmouse.Natural.MacsOnly -> "Content follows your fingers on Macs, as on a MacBook; the classic way on Windows and Linux"
+                        })
+                        androidx.compose.foundation.layout.Row(Modifier.padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                            val all = listOf(com.williamsfyi.keyboardmouse.Natural.Off, com.williamsfyi.keyboardmouse.Natural.On, com.williamsfyi.keyboardmouse.Natural.MacsOnly)
+                            all.forEachIndexed { i, n ->
+                                androidx.compose.material3.ToggleButton(
+                                    checked = s.natural == n, onCheckedChange = { set { st -> st.copy(natural = n) } },
+                                    shapes = when (i) {
+                                        0 -> androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        all.lastIndex -> androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                        else -> androidx.compose.material3.ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(n.label, maxLines = 1) }
+                            }
+                        }
+                    }
+                },
+            )
+            SwitchItem("Momentum scrolling", "A quick two-finger flick keeps scrolling and slows to a stop, like a Mac trackpad", s.momentum) { v -> set { it.copy(momentum = v) } }
             SwitchItem("Vibrate on click", null, s.haptics) { v -> set { it.copy(haptics = v) } }
             SwitchItem("Volume buttons control the computer", "While the remote is open", s.volumeKeys) { v -> set { it.copy(volumeKeys = v) } }
             SwitchItem("Keep the screen on", "While the remote is open", s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }

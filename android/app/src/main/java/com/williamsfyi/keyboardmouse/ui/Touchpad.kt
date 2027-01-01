@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.williamsfyi.keyboardmouse.Link
 import com.williamsfyi.keyboardmouse.Protocol
 import com.williamsfyi.keyboardmouse.Settings
@@ -52,6 +53,9 @@ fun Touchpad(settings: Settings, precise: Boolean, mac: Boolean, modifier: Modif
     val view = LocalView.current
     fun tick() { if (settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
     var hint by remember { mutableStateOf(true) }
+    val natural = settings.natural.on(mac)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var glide by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     Box(
         modifier
             .clip(RoundedCornerShape(28.dp))
@@ -70,6 +74,9 @@ fun Touchpad(settings: Settings, precise: Boolean, mac: Boolean, modifier: Modif
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     hint = false
+                    // A finger down stops a glide, as on a Mac.
+                    glide?.cancel(); glide = null
+                    var vy = 0f; var vx = 0f; var lastScrollAt = 0L
                     val start = down.uptimeMillis
                     val secondTap = settings.tapToClick && start - lastTapUp < 280
                     var fingers = 1
@@ -96,20 +103,47 @@ fun Touchpad(settings: Settings, precise: Boolean, mac: Boolean, modifier: Modif
                             val delta = (now - before) / d
                             travelled += delta.getDistance()
                             sy += delta.y; sx += delta.x
+                            // Speed in dp per ms, smoothed, for the glide after the fingers lift.
+                            val t = pressed.maxOf { it.uptimeMillis }
+                            val dt = (t - pressed.maxOf { it.previousUptimeMillis }).coerceAtLeast(1)
+                            vy = vy * 0.6f + (delta.y / dt) * 0.4f
+                            vx = vx * 0.6f + (delta.x / dt) * 0.4f
+                            lastScrollAt = t
                             while (abs(sy) >= SCROLL_STEP) {
                                 val fingersUp = sy < 0
-                                Link.send(Protocol.scroll(up = fingersUp != settings.naturalScroll))
+                                Link.send(Protocol.scroll(up = fingersUp != natural))
                                 sy += if (fingersUp) SCROLL_STEP else -SCROLL_STEP
                             }
                             while (abs(sx) >= SCROLL_STEP * 1.5f) {
                                 val left = sx < 0
-                                Link.send(Protocol.scrollSideways(left = left != settings.naturalScroll, mac = mac))
+                                Link.send(Protocol.scrollSideways(left = left != natural, mac = mac))
                                 sx += if (left) SCROLL_STEP * 1.5f else -SCROLL_STEP * 1.5f
                             }
                             pressed.forEach { it.consume() }
                         }
                     }
                     val quick = end - start < 300 && travelled < 8f
+                    // Momentum: a flick (fingers still moving fast when they lift) keeps scrolling, slowing down.
+                    if (settings.momentum && fingers >= 2 && !quick && end - lastScrollAt < 80 && (abs(vy) > 0.5f || abs(vx) > 0.8f)) {
+                        var gy = vy; var gx = vx; var ay = 0f; var ax = 0f
+                        glide = scope.launch {
+                            while (abs(gy) > 0.05f || abs(gx) > 0.08f) {
+                                kotlinx.coroutines.delay(16)
+                                ay += gy * 16; ax += gx * 16
+                                while (abs(ay) >= SCROLL_STEP) {
+                                    val fingersUp = ay < 0
+                                    Link.send(Protocol.scroll(up = fingersUp != natural))
+                                    ay += if (fingersUp) SCROLL_STEP else -SCROLL_STEP
+                                }
+                                while (abs(ax) >= SCROLL_STEP * 1.5f) {
+                                    val left = ax < 0
+                                    Link.send(Protocol.scrollSideways(left = left != natural, mac = mac))
+                                    ax += if (left) SCROLL_STEP * 1.5f else -SCROLL_STEP * 1.5f
+                                }
+                                gy *= 0.94f; gx *= 0.94f
+                            }
+                        }
+                    }
                     when {
                         dragging -> { Link.send(Protocol.LEFT_UP); lastTapUp = 0 }
                         fingers == 1 && quick && settings.tapToClick -> { Link.send(Protocol.CLICK); tick(); lastTapUp = if (secondTap) 0 else end }
@@ -136,7 +170,7 @@ fun Touchpad(settings: Settings, precise: Boolean, mac: Boolean, modifier: Modif
                         acc += dy / density
                         while (abs(acc) >= SCROLL_STEP) {
                             val fingersUp = acc < 0
-                            Link.send(Protocol.scroll(up = fingersUp != settings.naturalScroll))
+                            Link.send(Protocol.scroll(up = fingersUp != natural))
                             acc += if (fingersUp) SCROLL_STEP else -SCROLL_STEP
                         }
                     }
